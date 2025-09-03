@@ -7,6 +7,9 @@
 (define-constant err-transfer-failed (err u105))
 (define-constant err-invite-not-found (err u106))
 (define-constant err-insufficient-balance (err u107))
+(define-constant err-no-vesting-schedule (err u108))
+(define-constant err-tokens-not-vested (err u109))
+(define-constant err-vesting-already-exists (err u110))
 
 (define-fungible-token invite-token)
 
@@ -22,6 +25,14 @@
 (define-map claimed-invites principal bool)
 (define-map invite-amounts principal uint)
 (define-map user-balances principal uint)
+(define-map vesting-schedules principal {
+    total-amount: uint,
+    claimed-amount: uint,
+    start-block: uint,
+    cliff-blocks: uint,
+    vesting-blocks: uint
+})
+(define-map vested-amounts principal uint)
 
 (define-read-only (get-name)
     (ok (var-get token-name)))
@@ -188,3 +199,78 @@
 
 (define-read-only (can-claim (user principal))
     (ok (and (is-invited user) (not (has-claimed user)))))
+
+(define-private (calculate-vested-amount (user principal))
+    (match (map-get? vesting-schedules user)
+        schedule 
+        (let ((current-block stacks-block-height)
+              (start-block (get start-block schedule))
+              (cliff-blocks (get cliff-blocks schedule))
+              (vesting-blocks (get vesting-blocks schedule))
+              (total-amount (get total-amount schedule)))
+            (if (< current-block (+ start-block cliff-blocks))
+                u0
+                (if (>= current-block (+ start-block vesting-blocks))
+                    total-amount
+                    (let ((vesting-period (- current-block (+ start-block cliff-blocks)))
+                          (total-vesting-period (- vesting-blocks cliff-blocks)))
+                        (/ (* total-amount vesting-period) total-vesting-period)))))
+        u0))
+
+(define-read-only (get-vesting-schedule (user principal))
+    (ok (map-get? vesting-schedules user)))
+
+(define-read-only (get-vested-amount (user principal))
+    (ok (calculate-vested-amount user)))
+
+(define-read-only (get-claimable-vested-amount (user principal))
+    (match (map-get? vesting-schedules user)
+        schedule
+        (let ((vested-amount (calculate-vested-amount user))
+              (claimed-amount (get claimed-amount schedule)))
+            (ok (- vested-amount claimed-amount)))
+        (ok u0)))
+
+(define-public (create-vesting-schedule (user principal) (total-amount uint) (cliff-blocks uint) (vesting-blocks uint))
+    (let ((current-block stacks-block-height))
+        (asserts! (is-contract-admin) err-owner-only)
+        (asserts! (> total-amount u0) err-invalid-amount)
+        (asserts! (> vesting-blocks cliff-blocks) err-invalid-amount)
+        (asserts! (is-none (map-get? vesting-schedules user)) err-vesting-already-exists)
+        (map-set vesting-schedules user {
+            total-amount: total-amount,
+            claimed-amount: u0,
+            start-block: current-block,
+            cliff-blocks: cliff-blocks,
+            vesting-blocks: vesting-blocks
+        })
+        (ok true)))
+
+(define-public (claim-vested-tokens)
+    (let ((user tx-sender))
+        (match (map-get? vesting-schedules user)
+            schedule
+            (let ((vested-amount (calculate-vested-amount user))
+                  (claimed-amount (get claimed-amount schedule))
+                  (claimable-amount (- vested-amount claimed-amount))
+                  (current-supply (ft-get-supply invite-token))
+                  (max-supply-val (var-get max-supply)))
+                (asserts! (> claimable-amount u0) err-tokens-not-vested)
+                (asserts! (<= (+ current-supply claimable-amount) max-supply-val) err-no-tokens-left)
+                (try! (ft-mint? invite-token claimable-amount user))
+                (map-set vesting-schedules user (merge schedule { claimed-amount: vested-amount }))
+                (ok claimable-amount))
+            err-no-vesting-schedule)))
+
+(define-public (revoke-vesting-schedule (user principal))
+    (begin
+        (asserts! (is-contract-admin) err-owner-only)
+        (match (map-get? vesting-schedules user)
+            schedule
+            (let ((claimed-amount (get claimed-amount schedule))
+                  (unclaimed-balance (- (get total-amount schedule) claimed-amount)))
+                (map-delete vesting-schedules user)
+                (if (> unclaimed-balance u0)
+                    (ok { revoked: true, unclaimed-tokens: unclaimed-balance })
+                    (ok { revoked: true, unclaimed-tokens: u0 })))
+            err-no-vesting-schedule)))

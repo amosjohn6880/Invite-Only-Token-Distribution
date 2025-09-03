@@ -15,6 +15,7 @@ This smart contract implements an **invite-only token distribution system** wher
 - 📊 **Supply Management**: Configurable max supply limits
 - 🔥 **Token Burns**: Users and admins can burn tokens
 - 📈 **Full Transparency**: Read-only functions for status checking
+- ⏰ **Token Vesting**: Time-locked token releases with cliff periods
 
 ## 🏗️ Contract Structure
 
@@ -28,11 +29,15 @@ This smart contract implements an **invite-only token distribution system** wher
 - `has-claimed(user)` - Check if user already claimed
 - `get-invite-amount(user)` - Token amount for user's invite
 - `can-claim(user)` - Check if user can claim tokens
+- `get-vesting-schedule(user)` - Get user's vesting details
+- `get-vested-amount(user)` - Calculate currently vested tokens
+- `get-claimable-vested-amount(user)` - Get claimable vested tokens
 
 #### 🎬 Public Functions
 - `claim-tokens()` - Claim your invited tokens
 - `transfer(amount, from, to, memo)` - Transfer tokens
 - `burn-tokens(amount)` - Burn your own tokens
+- `claim-vested-tokens()` - Claim available vested tokens
 
 #### 👑 Admin Functions
 - `add-invite(user)` - Add new invite with default amount
@@ -43,6 +48,8 @@ This smart contract implements an **invite-only token distribution system** wher
 - `admin-burn(user, amount)` - Admin burn user tokens
 - `set-tokens-per-invite(amount)` - Change default invite amount
 - `set-max-supply(amount)` - Update max token supply
+- `create-vesting-schedule(user, total-amount, cliff-blocks, vesting-blocks)` - Create vesting schedule
+- `revoke-vesting-schedule(user)` - Remove user's vesting schedule
 
 ## 🚀 Quick Start
 
@@ -105,6 +112,23 @@ clarinet deployments apply --network testnet
 #### Check Your Balance
 ```clarity
 (contract-call? .invite-only-token-distribution get-balance tx-sender)
+```
+
+#### Create Vesting Schedule (Admin)
+```clarity
+(contract-call? .invite-only-token-distribution create-vesting-schedule 
+  'ST1HTBVD3JG9C05J7HBJTHGR0GGW7KXW28M5JS8QE u1000 u144 u4320)
+```
+
+#### Claim Vested Tokens
+```clarity
+(contract-call? .invite-only-token-distribution claim-vested-tokens)
+```
+
+#### Check Vesting Status
+```clarity
+(contract-call? .invite-only-token-distribution get-vesting-schedule tx-sender)
+(contract-call? .invite-only-token-distribution get-claimable-vested-amount tx-sender)
 ```
 
 ## 🔧 Configuration
@@ -184,6 +208,9 @@ Returns:
 | `u105` | Transfer failed |
 | `u106` | Invite not found |
 | `u107` | Insufficient balance |
+| `u108` | No vesting schedule found |
+| `u109` | Tokens not vested yet |
+| `u110` | Vesting schedule already exists |
 
 ## 🤝 Contributing
 
