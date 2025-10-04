@@ -10,6 +10,8 @@
 (define-constant err-no-vesting-schedule (err u108))
 (define-constant err-tokens-not-vested (err u109))
 (define-constant err-vesting-already-exists (err u110))
+(define-constant err-insufficient-allowance (err u111))
+(define-constant err-cannot-approve-self (err u112))
 
 (define-fungible-token invite-token)
 
@@ -33,6 +35,7 @@
     vesting-blocks: uint
 })
 (define-map vested-amounts principal uint)
+(define-map allowances { owner: principal, spender: principal } uint)
 
 (define-read-only (get-name)
     (ok (var-get token-name)))
@@ -274,3 +277,44 @@
                     (ok { revoked: true, unclaimed-tokens: unclaimed-balance })
                     (ok { revoked: true, unclaimed-tokens: u0 })))
             err-no-vesting-schedule)))
+
+(define-read-only (get-allowance (owner principal) (spender principal))
+    (ok (default-to u0 (map-get? allowances { owner: owner, spender: spender }))))
+
+(define-public (approve (spender principal) (amount uint))
+    (let ((owner tx-sender))
+        (asserts! (not (is-eq owner spender)) err-cannot-approve-self)
+        (map-set allowances { owner: owner, spender: spender } amount)
+        (print { action: "approve", owner: owner, spender: spender, amount: amount })
+        (ok true)))
+
+(define-public (increase-allowance (spender principal) (increment uint))
+    (let ((owner tx-sender)
+          (current-allowance (default-to u0 (map-get? allowances { owner: owner, spender: spender }))))
+        (asserts! (not (is-eq owner spender)) err-cannot-approve-self)
+        (map-set allowances { owner: owner, spender: spender } (+ current-allowance increment))
+        (ok (+ current-allowance increment))))
+
+(define-public (decrease-allowance (spender principal) (decrement uint))
+    (let ((owner tx-sender)
+          (current-allowance (default-to u0 (map-get? allowances { owner: owner, spender: spender }))))
+        (asserts! (not (is-eq owner spender)) err-cannot-approve-self)
+        (asserts! (>= current-allowance decrement) err-insufficient-allowance)
+        (map-set allowances { owner: owner, spender: spender } (- current-allowance decrement))
+        (ok (- current-allowance decrement))))
+
+(define-public (transfer-from (owner principal) (recipient principal) (amount uint))
+    (let ((spender tx-sender)
+          (current-allowance (default-to u0 (map-get? allowances { owner: owner, spender: spender }))))
+        (asserts! (> amount u0) err-invalid-amount)
+        (asserts! (>= current-allowance amount) err-insufficient-allowance)
+        (asserts! (<= amount (ft-get-balance invite-token owner)) err-insufficient-balance)
+        (try! (ft-transfer? invite-token amount owner recipient))
+        (map-set allowances { owner: owner, spender: spender } (- current-allowance amount))
+        (print { action: "transfer-from", owner: owner, spender: spender, recipient: recipient, amount: amount })
+        (ok true)))
+
+(define-public (revoke-allowance (spender principal))
+    (let ((owner tx-sender))
+        (map-delete allowances { owner: owner, spender: spender })
+        (ok true)))

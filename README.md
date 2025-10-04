@@ -16,6 +16,7 @@ This smart contract implements an **invite-only token distribution system** wher
 - 🔥 **Token Burns**: Users and admins can burn tokens
 - 📈 **Full Transparency**: Read-only functions for status checking
 - ⏰ **Token Vesting**: Time-locked token releases with cliff periods
+- 🔗 **Transfer Allowances**: Delegated spending for DeFi composability
 
 ## 🏗️ Contract Structure
 
@@ -32,12 +33,18 @@ This smart contract implements an **invite-only token distribution system** wher
 - `get-vesting-schedule(user)` - Get user's vesting details
 - `get-vested-amount(user)` - Calculate currently vested tokens
 - `get-claimable-vested-amount(user)` - Get claimable vested tokens
+- `get-allowance(owner, spender)` - Check spending allowance
 
 #### 🎬 Public Functions
 - `claim-tokens()` - Claim your invited tokens
 - `transfer(amount, from, to, memo)` - Transfer tokens
 - `burn-tokens(amount)` - Burn your own tokens
 - `claim-vested-tokens()` - Claim available vested tokens
+- `approve(spender, amount)` - Approve spender to use tokens
+- `transfer-from(owner, recipient, amount)` - Transfer tokens on behalf of owner
+- `increase-allowance(spender, increment)` - Increase spending allowance
+- `decrease-allowance(spender, decrement)` - Decrease spending allowance
+- `revoke-allowance(spender)` - Remove all spending permission
 
 #### 👑 Admin Functions
 - `add-invite(user)` - Add new invite with default amount
@@ -131,6 +138,39 @@ clarinet deployments apply --network testnet
 (contract-call? .invite-only-token-distribution get-claimable-vested-amount tx-sender)
 ```
 
+#### Approve Token Spending
+```clarity
+(contract-call? .invite-only-token-distribution approve 
+  'ST2REHHS5J3CERCRBEPMGH7921Q6PYKAADT7JP2VB u500)
+```
+
+#### Transfer Tokens on Behalf of Owner
+```clarity
+(contract-call? .invite-only-token-distribution transfer-from 
+  'ST1HTBVD3JG9C05J7HBJTHGR0GGW7KXW28M5JS8QE 
+  'ST2REHHS5J3CERCRBEPMGH7921Q6PYKAADT7JP2VB 
+  u100)
+```
+
+#### Manage Allowances
+```clarity
+(contract-call? .invite-only-token-distribution increase-allowance 
+  'ST2REHHS5J3CERCRBEPMGH7921Q6PYKAADT7JP2VB u200)
+
+(contract-call? .invite-only-token-distribution decrease-allowance 
+  'ST2REHHS5J3CERCRBEPMGH7921Q6PYKAADT7JP2VB u50)
+
+(contract-call? .invite-only-token-distribution revoke-allowance 
+  'ST2REHHS5J3CERCRBEPMGH7921Q6PYKAADT7JP2VB)
+```
+
+#### Check Allowance
+```clarity
+(contract-call? .invite-only-token-distribution get-allowance 
+  'ST1HTBVD3JG9C05J7HBJTHGR0GGW7KXW28M5JS8QE 
+  'ST2REHHS5J3CERCRBEPMGH7921Q6PYKAADT7JP2VB)
+```
+
 ## 🔧 Configuration
 
 ### Default Settings
@@ -195,6 +235,7 @@ Returns:
 - 💼 **Private Sales** - Controlled token distribution to investors
 - 🎓 **Educational Rewards** - Tokens for course completion
 - 🎮 **Gaming Rewards** - Achievement-based token distribution
+- 🔄 **DeFi Integration** - Seamless DEX and protocol interactions via allowances
 
 ## 🚨 Error Codes
 
@@ -211,6 +252,8 @@ Returns:
 | `u108` | No vesting schedule found |
 | `u109` | Tokens not vested yet |
 | `u110` | Vesting schedule already exists |
+| `u111` | Insufficient allowance |
+| `u112` | Cannot approve self |
 
 ## 🤝 Contributing
 
