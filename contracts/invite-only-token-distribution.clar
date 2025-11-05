@@ -12,6 +12,7 @@
 (define-constant err-vesting-already-exists (err u110))
 (define-constant err-insufficient-allowance (err u111))
 (define-constant err-cannot-approve-self (err u112))
+(define-constant err-claim-window-closed (err u113))
 
 (define-fungible-token invite-token)
 
@@ -22,6 +23,8 @@
 (define-data-var max-supply uint u1000000)
 (define-data-var tokens-per-invite uint u100)
 (define-data-var contract-admin principal contract-owner)
+(define-data-var claim-start uint u0)
+(define-data-var claim-end uint u0)
 
 (define-map invites principal bool)
 (define-map claimed-invites principal bool)
@@ -75,6 +78,17 @@
           (max-supply-val (var-get max-supply)))
         (ok (- max-supply-val current-supply))))
 
+(define-read-only (get-claim-window)
+    (ok { start: (var-get claim-start), end: (var-get claim-end) }))
+
+(define-private (is-window-open)
+    (let ((start (var-get claim-start))
+          (end (var-get claim-end))
+          (height stacks-block-height))
+        (if (and (is-eq start u0) (is-eq end u0))
+            true
+            (and (<= start height) (<= height end)))))
+
 (define-private (is-contract-admin)
     (is-eq tx-sender (var-get contract-admin)))
 
@@ -103,6 +117,22 @@
         (asserts! (> amount u0) err-invalid-amount)
         (ok (var-set tokens-per-invite amount))))
 
+(define-public (set-claim-window (start uint) (end uint))
+    (begin
+        (asserts! (is-contract-admin) err-owner-only)
+        (asserts! (> start u0) err-invalid-amount)
+        (asserts! (> end start) err-invalid-amount)
+        (var-set claim-start start)
+        (var-set claim-end end)
+        (ok true)))
+
+(define-public (disable-claim-window)
+    (begin
+        (asserts! (is-contract-admin) err-owner-only)
+        (var-set claim-start u0)
+        (var-set claim-end u0)
+        (ok true)))
+
 (define-public (add-invite (user principal))
     (begin
         (asserts! (is-contract-admin) err-owner-only)
@@ -124,10 +154,6 @@
         (map-delete invite-amounts user)
         (ok true)))
 
-(define-public (add-multiple-invites (users (list 50 principal)))
-    (begin
-        (asserts! (is-contract-admin) err-owner-only)
-        (ok (map add-single-invite users))))
 
 (define-private (add-single-invite (user principal))
     (map-set invites user true))
@@ -137,6 +163,7 @@
           (invite-amount (get-invite-amount tx-sender))
           (current-supply (ft-get-supply invite-token))
           (max-supply-val (var-get max-supply)))
+        (asserts! (is-window-open) err-claim-window-closed)
         (asserts! (is-invited user) err-not-invited)
         (asserts! (not (has-claimed user)) err-already-claimed)
         (asserts! (<= (+ current-supply invite-amount) max-supply-val) err-no-tokens-left)
@@ -202,6 +229,9 @@
 
 (define-read-only (can-claim (user principal))
     (ok (and (is-invited user) (not (has-claimed user)))))
+
+(define-read-only (can-claim-now (user principal))
+    (ok (and (and (is-invited user) (not (has-claimed user))) (is-window-open))))
 
 (define-private (calculate-vested-amount (user principal))
     (match (map-get? vesting-schedules user)
