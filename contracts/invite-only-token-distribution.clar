@@ -26,6 +26,13 @@
 (define-data-var claim-start uint u0)
 (define-data-var claim-end uint u0)
 
+(define-constant err-schedule-not-found (err u114))
+(define-constant err-execution-too-early (err u115))
+(define-constant err-already-executed (err u116))
+(define-constant err-unauthorized (err u117))
+
+(define-data-var next-schedule-id uint u1)
+
 (define-map invites principal bool)
 (define-map claimed-invites principal bool)
 (define-map invite-amounts principal uint)
@@ -348,3 +355,49 @@
     (let ((owner tx-sender))
         (map-delete allowances { owner: owner, spender: spender })
         (ok true)))
+
+
+(define-map scheduled-transfers uint { from: principal, to: principal, amount: uint, execute-block: uint, executed: bool })
+
+(define-read-only (get-next-schedule-id)
+    (ok (var-get next-schedule-id)))
+
+(define-read-only (get-scheduled-transfer (id uint))
+    (ok (map-get? scheduled-transfers id)))
+
+(define-public (schedule-transfer (to principal) (amount uint) (execute-block uint))
+    (let ((from tx-sender)
+          (current-height stacks-block-height)
+          (id (var-get next-schedule-id)))
+        (asserts! (> amount u0) err-invalid-amount)
+        (asserts! (> execute-block current-height) err-invalid-amount)
+        (asserts! (<= amount (ft-get-balance invite-token from)) err-insufficient-balance)
+        (map-set scheduled-transfers id { from: from, to: to, amount: amount, execute-block: execute-block, executed: false })
+        (var-set next-schedule-id (+ id u1))
+        (ok id)))
+
+(define-public (execute-scheduled-transfer (id uint))
+    (match (map-get? scheduled-transfers id)
+        schedule
+        (let ((from (get from schedule))
+              (to (get to schedule))
+              (amount (get amount schedule))
+              (execute-block (get execute-block schedule))
+              (executed (get executed schedule))
+              (height stacks-block-height))
+            (asserts! (not executed) err-already-executed)
+            (asserts! (>= height execute-block) err-execution-too-early)
+            (asserts! (<= amount (ft-get-balance invite-token from)) err-insufficient-balance)
+            (try! (ft-transfer? invite-token amount from to))
+            (map-set scheduled-transfers id (merge schedule { executed: true }))
+            (ok true))
+        err-schedule-not-found))
+
+(define-public (cancel-scheduled-transfer (id uint))
+    (match (map-get? scheduled-transfers id)
+        schedule
+        (let ((from (get from schedule)))
+            (asserts! (is-eq from tx-sender) err-unauthorized)
+            (map-delete scheduled-transfers id)
+            (ok true))
+        err-schedule-not-found))
