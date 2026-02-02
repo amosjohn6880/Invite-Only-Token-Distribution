@@ -30,6 +30,7 @@
 (define-constant err-execution-too-early (err u115))
 (define-constant err-already-executed (err u116))
 (define-constant err-unauthorized (err u117))
+(define-constant err-list-length-mismatch (err u118))
 
 (define-data-var next-schedule-id uint u1)
 
@@ -392,6 +393,14 @@
             (map-set scheduled-transfers id (merge schedule { executed: true }))
             (ok true))
         err-schedule-not-found))
+
+(define-private (batch-transfer-step (recipient principal) (amount uint))
+    (unwrap-panic (transfer amount tx-sender recipient none)))
+
+(define-public (batch-transfer (recipients (list 200 principal)) (amounts (list 200 uint)))
+    (begin
+        (asserts! (is-eq (len recipients) (len amounts)) err-list-length-mismatch)
+        (ok (map batch-transfer-step recipients amounts))))
 
 (define-public (cancel-scheduled-transfer (id uint))
     (match (map-get? scheduled-transfers id)
